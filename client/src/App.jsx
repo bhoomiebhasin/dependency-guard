@@ -1,7 +1,5 @@
-import { BrowserRouter } from 'react-router-dom'
-import { Toaster } from 'react-hot-toast'
-import './index.css'
-
-export default function App() {
-  return <BrowserRouter><main className="min-h-screen p-8"><h1 className="text-3xl font-bold">DependencyGuard</h1><p className="mt-2 text-slate-600">Dependency analysis foundation is ready.</p><Toaster /></main></BrowserRouter>
-}
+import { Routes, Route } from 'react-router-dom'
+import AppLayout from './layouts/AppLayout'
+import Dashboard from './pages/Dashboard'
+import { Projects, Dependencies, Vulnerabilities, ScanHistory, SettingsPage } from './pages/OtherPages'
+export default function App(){return <Routes><Route element={<AppLayout/>}><Route index element={<Dashboard/>}/><Route path="projects" element={<Projects/>}/><Route path="dependencies" element={<Dependencies/>}/><Route path="vulnerabilities" element={<Vulnerabilities/>}/><Route path="scans" element={<ScanHistory/>}/><Route path="settings" element={<SettingsPage/>}/><Route path="*" element={<Dashboard/>}/></Route></Routes>}
