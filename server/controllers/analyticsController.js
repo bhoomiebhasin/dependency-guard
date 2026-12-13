@@ -2,10 +2,7 @@ import Project from '../models/Project.js'
 import Dependency from '../models/Dependency.js'
 import Vulnerability from '../models/Vulnerability.js'
 import VulnerabilityScan from '../models/VulnerabilityScan.js'
-
-const SEVERITY_WEIGHTS = { critical: 25, high: 15, medium: 8, low: 3 }
-const POTENTIAL_MATCH_FACTOR = 0.5
-const OUTDATED_DEPENDENCY_WEIGHT = 2
+import calculateHealthScore from '../services/healthScoreService.js'
 
 function statusCounts(dependencies) {
   const counts = { 'up-to-date': 0, 'update-available': 0, vulnerable: 0, 'potentially-affected': 0, 'invalid-version': 0, 'unable-to-retrieve': 0, unknown: 0 }
@@ -50,41 +47,17 @@ export async function getDashboardAnalytics(req, res) {
     }
 
     const outdatedDependencies = dependencies.filter((dependency) => ['update-available', 'outdated'].includes(dependency.status)).length
-    const severityDistribution = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }
-    let weightedVulnerabilityPenalty = 0
-    let hasUnknownSeverity = false
-    for (const finding of findings) {
-      const severity = Object.hasOwn(severityDistribution, finding.severity) ? finding.severity : 'unknown'
-      severityDistribution[severity] += 1
-      const weight = SEVERITY_WEIGHTS[severity]
-      if (weight === undefined) {
-        hasUnknownSeverity = true
-        continue
-      }
-      weightedVulnerabilityPenalty += weight * (finding.findingStatus === 'potentially-affected' ? POTENTIAL_MATCH_FACTOR : 1)
-    }
-
     const dependencyStatusDistribution = statusCounts(dependencies)
-    const versionAnalysisComplete = dependencies.every((dependency) =>
-      dependency.analyzedAt && ['up-to-date', 'update-available', 'outdated', 'vulnerable'].includes(dependency.status),
-    )
     const vulnerabilityScanComplete = Boolean(
       projects.length > 0 &&
       latestScan?.scanStatus === 'completed' &&
       latestScan.totalDependencies === dependencies.length &&
       dependencies.every((dependency) => dependency.vulnerabilityScanStatus === 'completed'),
     )
-    const healthScoreReasons = []
-    if (!vulnerabilityScanComplete) healthScoreReasons.push('A complete vulnerability scan for the current dependency set is not available.')
-    if (!versionAnalysisComplete) healthScoreReasons.push('One or more dependencies have not completed version analysis.')
-    if (hasUnknownSeverity) healthScoreReasons.push('At least one finding has no usable severity, so its risk weight is unknown.')
+    const health = calculateHealthScore({ dependencies, findings, vulnerabilityScanComplete })
     const healthScoreCaveats = latestScan?.declaredRangeCount > 0
       ? ['Some vulnerabilities are potential matches based on declared ranges, not confirmed installed-version findings.']
       : []
-
-    const healthScore = healthScoreReasons.length
-      ? null
-      : Math.max(0, Math.min(100, Math.round(100 - weightedVulnerabilityPenalty - outdatedDependencies * OUTDATED_DEPENDENCY_WEIGHT)))
 
     const dependenciesByProject = new Map(projects.map((project) => [project._id.toString(), []]))
     for (const dependency of dependencies) dependenciesByProject.get(dependency.projectId.toString())?.push(dependency)
@@ -130,13 +103,13 @@ export async function getDashboardAnalytics(req, res) {
         outdatedDependencies,
         vulnerableDependencies: vulnerableDependencyIds.size,
         uniqueAdvisories: findings.length,
-        healthScore,
-        healthScoreStatus: healthScore === null ? 'incomplete' : 'complete',
-        healthScoreReasons,
+        healthScore: health.healthScore,
+        healthScoreStatus: health.healthScoreStatus,
+        healthScoreReasons: health.healthScoreReasons,
         healthScoreCaveats,
         healthFormula: 'max(0, min(100, 100 - 25*C - 15*H - 8*M - 3*L - 0.5*(25*PC + 15*PH + 8*PM + 3*PL) - 2*O))',
-        scoreWeights: { ...SEVERITY_WEIGHTS, potentialMatchFactor: POTENTIAL_MATCH_FACTOR, outdatedDependency: OUTDATED_DEPENDENCY_WEIGHT },
-        severityDistribution,
+        scoreWeights: health.weights,
+        severityDistribution: health.severityDistribution,
         dependencyStatusDistribution,
         latestVulnerabilityScan: latestScan ? {
           scanStatus: latestScan.scanStatus,

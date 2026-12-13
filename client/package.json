@@ -4,6 +4,6 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
-  "dependencies": { "@vitejs/plugin-react": "latest", "axios": "latest", "lucide-react": "latest", "react": "latest", "react-dom": "latest", "react-hot-toast": "latest", "react-router-dom": "latest", "recharts": "latest" },
-  "devDependencies": { "@tailwindcss/vite": "latest", "tailwindcss": "latest", "vite": "latest" }
+  "dependencies": { "axios": "latest", "lucide-react": "latest", "react": "latest", "react-dom": "latest", "react-hot-toast": "latest", "react-router-dom": "latest", "recharts": "latest" },
+  "devDependencies": { "@tailwindcss/vite": "latest", "@vitejs/plugin-react": "latest", "tailwindcss": "latest", "vite": "latest" }
 }

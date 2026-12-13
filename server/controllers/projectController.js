@@ -35,7 +35,7 @@ function validProjectId(id) {
 async function getProjectSummary(project) {
   const [dependencyCount, latestScan] = await Promise.all([
     Dependency.countDocuments({ projectId: project._id }),
-    ScanHistory.findOne({ projectId: project._id, scanStatus: 'completed' }).sort({ scanDate: -1 }).select('healthScore scanDate').lean(),
+    ScanHistory.findOne({ projectId: project._id, scanStatus: 'completed', healthScore: { $ne: null } }).sort({ scanDate: -1 }).select('healthScore scanDate').lean(),
   ])
   return {
     ...project.toObject(),
@@ -111,17 +111,22 @@ export async function updateProject(req, res) {
 
 export async function deleteProject(req, res) {
   if (!validProjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid project ID.' })
+  const session = await mongoose.startSession()
   try {
-    const project = await Project.findOneAndDelete({ _id: req.params.id, owner: req.userId })
+    let project
+    await session.withTransaction(async () => {
+      project = await Project.findOneAndDelete({ _id: req.params.id, owner: req.userId }, { session })
+      if (!project) return
+      await Dependency.deleteMany({ projectId: project._id }, { session })
+      await ScanHistory.deleteMany({ projectId: project._id }, { session })
+      await Vulnerability.deleteMany({ projectId: project._id }, { session })
+      await VulnerabilityScan.deleteMany({ projectId: project._id }, { session })
+    })
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' })
-    await Promise.all([
-      Dependency.deleteMany({ projectId: project._id }),
-      ScanHistory.deleteMany({ projectId: project._id }),
-      Vulnerability.deleteMany({ projectId: project._id }),
-      VulnerabilityScan.deleteMany({ projectId: project._id }),
-    ])
     return res.status(200).json({ success: true, data: { id: project._id }, message: 'Project deleted.' })
   } catch {
     return res.status(500).json({ success: false, message: 'Unable to delete project.' })
+  } finally {
+    await session.endSession()
   }
 }

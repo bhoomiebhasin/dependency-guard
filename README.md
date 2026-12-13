@@ -1,86 +1,180 @@
 # DependencyGuard
 
-DependencyGuard is a MERN application foundation for analysing npm dependencies, tracking outdated packages, and identifying known vulnerabilities. This milestone establishes the monorepo and app shells only; authentication, database models, and product features are not implemented.
+DependencyGuard is a MERN developer application for managing projects, importing npm dependency manifests, comparing package versions, and reviewing known security advisories from OSV.dev. Project, dependency, vulnerability, analytics, and scan-history data is stored in MongoDB Atlas.
 
-## Requirements
+The application is iterative and intentionally does not include repository synchronization, scheduled scans, or automated dependency updates.
 
-Node.js and npm.
+## Technology stack
 
-## Run the backend
+| Area | Technologies |
+| --- | --- |
+| Frontend | React, Vite, JavaScript, Tailwind CSS v4, React Router DOM, Axios, Lucide React, Recharts, React Hot Toast |
+| Backend | Node.js ES modules, Express 5, Mongoose, MongoDB Atlas, bcryptjs, JSON Web Tokens, Multer, semver, express-rate-limit |
+| Data sources | npm Registry API, OSV.dev API |
 
-```sh
+Vite 8 requires Node.js `^20.19.0` or `>=22.12.0`.
+
+## Features
+
+- Registration, login, logout, protected routes, bcrypt password hashing, and HTTP-only JWT cookies.
+- Owner-scoped project create, read, update, and delete.
+- In-memory `package.json` upload and npm `package-lock.json` v2/v3 upload, including transitive resolved packages.
+- npm published/compatible-version analysis using semantic versioning.
+- OSV vulnerability scans with exact-version confirmation, potential range matches, affected/fixed versions, and severity details.
+- Database-backed scan history, scan comparisons, historical health-score chart, and dashboard analytics.
+- Responsive dark-mode interface with loading, empty, partial-scan, and error states.
+
+## Application architecture
+
+```text
+client/
+  src/components/      Shared UI, project forms, authentication/protected-route guards
+  src/context/         Authentication state
+  src/layouts/         Sidebar and top-navigation application shell
+  src/pages/           Dashboard and routed product pages
+  src/services/api.js  Credentialed Axios API client
+server/
+  config/              MongoDB connection
+  controllers/         Validation, CRUD, analysis, and scan-history handlers
+  middleware/          JWT authentication and bounded memory uploads
+  models/              Mongoose schemas
+  routes/              Authenticated API route groups
+  services/            npm Registry, OSV, semver, scoring, and history logic
+  utils/               Targeted MongoDB index/data migrations
+```
+
+During development, Vite proxies `/api` requests to `http://localhost:5000`. The JWT is stored in an HTTP-only cookie, not local storage.
+
+## Database schema
+
+- **User (`users`)**: name, normalized unique email, password hash, timestamps.
+- **Project (`projects`)**: name, description, owner reference, optional repository name, timestamps.
+- **Dependency (`dependencies`)**: project reference, package name, declared version range, optional exact resolved version and lockfile path, latest/compatible npm versions, version-analysis status, vulnerability-scan state, and production/development type.
+- **Vulnerability (`vulnerabilities`)**: project/dependency/scan references, OSV ID and aliases, confirmed/potential finding status, OSV severity and description, affected ranges/versions, fixed versions, and matched/resolved versions. Unique key: project + package + advisory.
+- **VulnerabilityScan (`vulnerabilityscans`)**: owner/project scope, checked/failed/insufficient-version counts, finding count, scan status, and date.
+- **ScanHistory (`scanhistories`)**: project, scan date/type/status, dependency/outdated/vulnerability counts, version/vulnerability coverage, failed dependency count, and nullable health score.
+
+Users own projects. Dependencies and scan records reference projects; vulnerability records reference a project and dependency. Project deletion removes its project-owned dependencies, findings, and scan records in a transaction.
+
+## Health score
+
+The **DependencyGuard health score is application-defined, not an industry-standard security score**. For complete analysis data, the raw score is:
+
+```text
+100 - 25C - 15H - 8M - 3L - 2O
+    - 0.5 * (25PC + 15PH + 8PM + 3PL)
+```
+
+The result is clamped to `0–100`. `C/H/M/L` are unique confirmed OSV advisories by severity; `PC/PH/PM/PL` are potential declared-range matches by severity; `O` is the outdated dependency-entry count. Potential matches receive half weight because a declared range does not prove the installed version. The score is withheld when version/vulnerability coverage is incomplete or a finding lacks usable severity.
+
+## Installation and running
+
+### Backend
+
+```powershell
 cd server
+Copy-Item .env.example .env
+```
+
+Set the values in `server/.env` locally, then:
+
+```powershell
 npm install
 npm run dev
 ```
 
-The API listens on `http://localhost:5000` by default. Check `GET http://localhost:5000/api/health`. Copy `.env.example` to `.env` when configuring local environment values; the health endpoint needs no secrets.
+The API connects to MongoDB before listening on port 5000. Startup applies targeted dependency/vulnerability index migrations.
 
-## Run the frontend
+### Frontend
 
-In a separate terminal:
+In another terminal:
 
-```sh
+```powershell
 cd client
 npm install
 npm run dev
 ```
 
-Vite prints the local URL (normally `http://localhost:5173`). Tailwind CSS is integrated through `@tailwindcss/vite` and imported from `src/index.css`.
+Open the Vite URL, normally `http://localhost:5173`. To build the frontend, run `npm run build` from `client`.
 
-## Configuration overview
+## Environment variables
 
-- `client/vite.config.js`: Vite React and Tailwind plugins.
-- `client/src/main.jsx`: browser entry point and React mount.
-- `client/src/App.jsx`: router-wrapped initial application shell.
-- `server/package.json`: backend scripts and ES module declaration.
-- `server/server.js`: Express setup, health endpoint, and HTTP listener.
-- `server/.env.example`: placeholders for future local configuration.
-- `.gitignore`: excludes dependencies, build output, and real environment files.
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | API port; defaults to `5000`. |
+| `MONGODB_URI` | MongoDB Atlas connection URI. |
+| `JWT_SECRET` | Random signing secret with at least 32 characters. |
+| `CLIENT_ORIGIN` | Allowed credentialed browser origin; defaults to `http://localhost:5173`. |
+| `NODE_ENV` | Set to `production` to enable secure cookies. |
 
-## MongoDB and data models
+`server/.env.example` contains placeholders, not secrets. `.gitignore` excludes `.env` and `.env.*` while allowing `.env.example`.
 
-The backend uses **Mongoose**, an ODM (object-document mapper) for MongoDB. It lets the application describe the shape of its documents in JavaScript, validates data before saving, and makes relationships between collections easier to work with. A **schema** is that set of field definitions, types, defaults, and validation rules; Mongoose uses it to create a model for a MongoDB collection.
+## API documentation
 
-Copy `server/.env.example` to `server/.env` and set `MONGODB_URI` to your MongoDB Atlas connection string. The API connects before listening for requests and exits with an error if the URI is missing or the connection fails. Connection state is logged in the server terminal. The database status endpoint is `GET http://localhost:5000/api/database/health`.
+All paths below are prefixed with `/api`. Routes require the authentication cookie unless marked **public**. Responses use JSON.
 
-### Collection relationships
+### Health and authentication
 
-- A **User** owns projects. `Project.owner` stores a reference to the user's MongoDB document ID (`ObjectId`).
-- A **Project** has dependencies and scan-history entries. `Dependency.projectId` and `ScanHistory.projectId` store references to that project.
-- These are references rather than embedded copies: one project can have many dependency documents and many scan records, and Mongoose can populate a reference to retrieve the related document when needed.
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Public API liveness. |
+| `GET` | `/database/health` | Public database connectivity status only; host/database identifiers are not returned. |
+| `POST` | `/auth/register` | Register with `{ "name", "email", "password" }`; sets the HTTP-only session cookie. |
+| `POST` | `/auth/login` | Authenticate with `{ "email", "password" }`; sets the session cookie. |
+| `GET` | `/auth/profile` | Get the authenticated user's public profile. |
+| `POST` | `/auth/logout` | Clear the session cookie. |
 
-The models currently define structure and validation only; they do not implement authentication, database APIs for CRUD, or dependency analysis.
+Register and login are limited to 10 attempts per 15 minutes per client IP. Passwords are hashed with bcryptjs; JWTs and password values are not returned by the API.
 
-## Authentication
+### Projects and dependencies
 
-The API supports `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/profile` (protected), and `POST /api/auth/logout`. Registration validates input and hashes passwords with bcrypt before storing them. Login compares the submitted password with the hash and issues a signed, seven-day JWT in an HTTP-only, `SameSite=Lax` cookie. The token is not returned to JavaScript; the auth middleware verifies the cookie before allowing profile requests. Passwords and tokens are not logged or included in API responses.
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/projects` | Create an owned project. |
+| `GET` | `/projects?page=1&limit=20` | List owned projects with pagination. |
+| `GET` | `/projects/:id` | Get an owned project summary. |
+| `PUT` | `/projects/:id` | Update project metadata. |
+| `DELETE` | `/projects/:id` | Transactionally delete the project and its related records. |
+| `GET` | `/projects/:id/scans` | List scan history for an owned project; supports `scanType`. |
+| `POST` | `/dependencies/upload/:projectId` | Import `package.json` from multipart field `file`; replaces manifest-derived dependencies (max 1 MB). |
+| `POST` | `/dependencies/upload-lock/:projectId` | Import `package-lock.json` v2/v3 from multipart field `file`; stores resolved/transitive versions (max 5 MB). |
+| `GET` | `/dependencies/project/:projectId` | List a project's dependency entries. |
+| `GET` | `/dependencies?page=1&limit=50` | List dependencies; supports `projectId`, `search`, `status`, and `dependencyType`. |
+| `POST` | `/dependencies/analyze` | Analyze all owned dependencies against npm Registry with semver and write version-analysis history per project. |
 
-Set `JWT_SECRET` in `server/.env` to a random secret of at least 32 characters. `CLIENT_ORIGIN` must match the local frontend origin (default `http://localhost:5173`). Vite proxies `/api` requests to the backend during local development, and Axios sends cookies with requests.
+### Vulnerabilities, analytics, and scan history
 
-Major authentication files:
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/vulnerabilities/scan` | Scan owned dependency entries with OSV.dev and persist findings/coverage. |
+| `GET` | `/vulnerabilities?page=1&limit=50` | List unique findings; supports `projectId` and `severity`. |
+| `GET` | `/analytics/dashboard` | Return owner-scoped counts, distributions, scan coverage, attention projects, and health score. |
+| `GET` | `/scans?page=1&limit=50` | List owner-scoped history; supports `projectId` and `scanType`. Project-filtered results include latest-vs-previous comparison deltas. |
 
-- `server/controllers/authController.js`: validates registration/login, hashes and checks passwords, issues sessions, returns safe profile data, and clears sessions.
-- `server/routes/authRoutes.js`: maps the auth URLs to controller actions.
-- `server/middleware/requireAuth.js`: verifies the HTTP-only JWT cookie and provides shared cookie settings.
-- `server/models/User.js`: validates user data and excludes the password hash from normal queries.
-- `server/server.js`: configures CORS, JSON/cookie parsing, auth routes, and required startup configuration.
-- `client/src/services/api.js`: Axios client configured for cookie credentials and API error messages.
-- `client/src/context/AuthContext.jsx`: restores the current profile and provides login, registration, and logout state/actions.
-- `client/src/components/AuthRoutes.jsx`: redirects unauthenticated users to login and authenticated users away from auth pages.
-- `client/src/pages/AuthPage.jsx`: shared login and registration forms.
-- `client/src/App.jsx` and `client/src/main.jsx`: route definitions and auth provider setup.
+## Screenshots
 
-For local development, run the backend and frontend in separate terminals. Visit `/register` to create an account; successful login/registration takes you to the dashboard, and logout returns you to `/login`.
+No screenshots are included yet. Suggested locations for future captures:
 
-## Dashboard analytics and health indicator
+- `docs/screenshots/dashboard.png`
+- `docs/screenshots/projects.png`
+- `docs/screenshots/vulnerabilities.png`
+- `docs/screenshots/scan-history.png`
 
-The dashboard reads owner-scoped project, dependency, OSV finding, and scan-status data from MongoDB through `GET /api/analytics/dashboard`. Vulnerability counts and severity distribution count unique `(project, package, OSV advisory)` findings; vulnerable-dependency counts deduplicate resolved dependency IDs associated with those findings.
+## Validation performed
 
-The **DependencyGuard health indicator** is application-defined, not an industry-standard security score. For a complete scan, the raw score is:
+- Complete browser journey with synthetic data: register, create project, upload `package.json`, extract dependencies, analyze versions, scan OSV, view dashboard, and compare project scan history.
+- Separate UI registration/login check.
+- API smoke checks for npm lockfile versions 2 and 3, including a transitive dependency; both imports reported expected production/development counts and resolved versions.
+- `npm audit --audit-level=moderate` reported zero vulnerabilities for both workspaces.
+- Backend syntax checks and frontend production build passed.
+- Temporary test accounts and generated database records were removed after testing.
 
-```text
-100 - 25C - 15H - 8M - 3L - 2O - 0.5(25PC + 15PH + 8PM + 3PL)
-```
+## Remaining limitations
 
-`C/H/M/L` are unique confirmed advisories by severity; `PC/PH/PM/PL` are potential range-overlap advisories by severity; `O` is the count of outdated dependency entries. The result is clamped to `0–100`. Potential matches receive half severity weight because a declared range does not establish the installed version. The score is withheld when scans or version analysis are incomplete, or a finding has no usable severity.
+- `package.json`-only vulnerability findings are potential range overlaps; exact confirmation requires a resolved version from `package-lock.json`.
+- Only npm lockfile v2/v3 is parsed. Yarn/pnpm lockfiles are not supported.
+- Registry and OSV scans are user-triggered; there is no scheduled/background scanner or repository synchronization.
+- OSV may omit severity or provide only a raw CVSS vector; the app marks severity unavailable and may withhold the health score.
+- Findings reflect OSV.dev coverage at scan time and do not guarantee a project is secure.
+- The score is a transparent application-defined indicator, not a recognized industry metric.
+- Settings are read-only, and top-bar global search/notifications are placeholders.

@@ -24,6 +24,7 @@ export default function DependenciesPage() {
   const [loading,setLoading]=useState(true)
   const [analyzing,setAnalyzing]=useState(false)
   const [error,setError]=useState('')
+  const [reloadKey,setReloadKey]=useState(0)
 
   useEffect(()=>{api.get('/projects',{params:{limit:100}}).then(({data})=>setProjects(data.data)).catch(()=>setProjects([]))},[])
 
@@ -35,13 +36,13 @@ export default function DependenciesPage() {
       .catch(requestError=>{if(requestError.code!=='ERR_CANCELED')setError(getApiError(requestError))})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false)})
     return ()=>controller.abort()
-  },[pagination.page,search,status,dependencyType,projectId])
+  },[pagination.page,search,status,dependencyType,projectId,reloadKey])
 
   function updateFilter(setter,value){setter(value);setPagination(current=>({...current,page:1}))}
 
   async function analyze(){
     setAnalyzing(true);setError('')
-    try {const {data}=await api.post('/dependencies/analyze');const counts=data.data.summary;toast.success(`Analyzed ${data.data.analyzed} dependencies: ${counts['update-available']||0} updates available.`);setPagination(current=>({...current,page:1}))}
+    try {const {data}=await api.post('/dependencies/analyze');const counts=data.data.summary;toast.success(`Analyzed ${data.data.analyzed} dependencies: ${counts['update-available']||0} updates available.`);setPagination(current=>({...current,page:1}));setReloadKey(current=>current+1)}
     catch(requestError){setError(getApiError(requestError));toast.error(getApiError(requestError))}
     finally{setAnalyzing(false)}
   }

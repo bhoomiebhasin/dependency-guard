@@ -5,7 +5,9 @@ export default function requireAuth(req, res, next) {
   if (!token) return res.status(401).json({ message: 'Authentication required.' })
 
   try {
-    req.userId = jwt.verify(token, process.env.JWT_SECRET).userId
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] })
+    if (typeof payload.userId !== 'string' || !payload.userId) throw new Error('Invalid token subject.')
+    req.userId = payload.userId
     next()
   } catch {
     clearAuthCookie(res)

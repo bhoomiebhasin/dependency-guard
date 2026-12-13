@@ -2,7 +2,9 @@ import mongoose from 'mongoose'
 import Project from '../models/Project.js'
 import Dependency from '../models/Dependency.js'
 import Vulnerability from '../models/Vulnerability.js'
+import ScanHistory from '../models/ScanHistory.js'
 import { analyzeDependency, mapWithConcurrency } from '../services/dependencyAnalysisService.js'
+import { buildVersionAnalysisHistory } from '../services/scanHistoryService.js'
 
 const MAX_FILE_SIZE = 1024 * 1024
 const MAX_LOCK_FILE_SIZE = 5 * 1024 * 1024
@@ -154,19 +156,27 @@ export async function analyzeDependencies(req, res) {
       }
     })
 
-    if (dependencies.length) {
-      await Dependency.bulkWrite(dependencies.map((dependency, index) => ({
-        updateOne: {
-          filter: { _id: dependency._id, projectId: dependency.projectId },
-          update: { $set: analyses[index] },
-        },
-      })))
+    const scanDate = new Date()
+    const historyRecords = await buildVersionAnalysisHistory(projects, dependencies, analyses, scanDate)
+    const session = await mongoose.startSession()
+    try {
+      await session.withTransaction(async () => {
+        if (dependencies.length) await Dependency.bulkWrite(dependencies.map((dependency, index) => ({
+          updateOne: {
+            filter: { _id: dependency._id, projectId: dependency.projectId },
+            update: { $set: analyses[index] },
+          },
+        })), { session })
+        if (historyRecords.length) await ScanHistory.insertMany(historyRecords, { session, ordered: true })
+      })
+    } finally {
+      await session.endSession()
     }
     const summary = analyses.reduce((counts, result) => {
       counts[result.status] = (counts[result.status] || 0) + 1
       return counts
     }, {})
-    return res.status(200).json({ success: true, data: { analyzed: dependencies.length, summary }, message: 'Dependency version analysis completed.' })
+    return res.status(200).json({ success: true, data: { analyzed: dependencies.length, summary, scanCount: historyRecords.length }, message: 'Dependency version analysis completed and scan history recorded.' })
   } catch {
     return res.status(500).json({ success: false, message: 'Unable to analyze dependencies.' })
   }

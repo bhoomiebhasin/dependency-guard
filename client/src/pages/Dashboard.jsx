@@ -43,10 +43,8 @@ export default function Dashboard() {
   async function refreshScans(){
     setScanning(true);setError('')
     try {
-      const [versionResult,vulnerabilityResult]=await Promise.all([
-        api.post('/dependencies/analyze'),
-        api.post('/vulnerabilities/scan'),
-      ])
+      const versionResult=await api.post('/dependencies/analyze')
+      const vulnerabilityResult=await api.post('/vulnerabilities/scan')
       const scanStatus=vulnerabilityResult.data.data.scanStatus
       if(scanStatus==='completed')await loadAnalytics()
       else {

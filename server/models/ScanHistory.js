@@ -5,10 +5,13 @@ const scanHistorySchema = new mongoose.Schema({
   totalDependencies: { type: Number, required: true, min: 0, default: 0 },
   outdatedCount: { type: Number, required: true, min: 0, default: 0 },
   vulnerabilityCount: { type: Number, required: true, min: 0, default: 0 },
-  healthScore: { type: Number, required: true, min: 0, max: 100, default: 100 },
+  healthScore: { type: Number, min: 0, max: 100, default: null },
   scanDate: { type: Date, required: true, default: Date.now },
-  scanStatus: { type: String, enum: ['completed', 'failed', 'in-progress'], required: true, default: 'completed' },
+  scanType: { type: String, enum: ['dependency-analysis', 'vulnerability-analysis'], required: true },
+  scanStatus: { type: String, enum: ['completed', 'partial', 'failed', 'in-progress'], required: true, default: 'in-progress' },
+  versionAnalysisStatus: { type: String, enum: ['not-run', 'completed', 'partial', 'failed'], default: 'not-run' },
   vulnerabilityScanStatus: { type: String, enum: ['not-run', 'completed', 'partial', 'failed', 'insufficient-version'], default: 'not-run' },
+  failedDependencyCount: { type: Number, required: true, min: 0, default: 0 },
 }, { timestamps: true })
 
 scanHistorySchema.index({ projectId: 1, scanDate: -1 })
