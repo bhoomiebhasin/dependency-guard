@@ -37,3 +37,38 @@ Vite prints the local URL (normally `http://localhost:5173`). Tailwind CSS is in
 - `server/server.js`: Express setup, health endpoint, and HTTP listener.
 - `server/.env.example`: placeholders for future local configuration.
 - `.gitignore`: excludes dependencies, build output, and real environment files.
+
+## MongoDB and data models
+
+The backend uses **Mongoose**, an ODM (object-document mapper) for MongoDB. It lets the application describe the shape of its documents in JavaScript, validates data before saving, and makes relationships between collections easier to work with. A **schema** is that set of field definitions, types, defaults, and validation rules; Mongoose uses it to create a model for a MongoDB collection.
+
+Copy `server/.env.example` to `server/.env` and set `MONGODB_URI` to your MongoDB Atlas connection string. The API connects before listening for requests and exits with an error if the URI is missing or the connection fails. Connection state is logged in the server terminal. The database status endpoint is `GET http://localhost:5000/api/database/health`.
+
+### Collection relationships
+
+- A **User** owns projects. `Project.owner` stores a reference to the user's MongoDB document ID (`ObjectId`).
+- A **Project** has dependencies and scan-history entries. `Dependency.projectId` and `ScanHistory.projectId` store references to that project.
+- These are references rather than embedded copies: one project can have many dependency documents and many scan records, and Mongoose can populate a reference to retrieve the related document when needed.
+
+The models currently define structure and validation only; they do not implement authentication, database APIs for CRUD, or dependency analysis.
+
+## Authentication
+
+The API supports `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/profile` (protected), and `POST /api/auth/logout`. Registration validates input and hashes passwords with bcrypt before storing them. Login compares the submitted password with the hash and issues a signed, seven-day JWT in an HTTP-only, `SameSite=Lax` cookie. The token is not returned to JavaScript; the auth middleware verifies the cookie before allowing profile requests. Passwords and tokens are not logged or included in API responses.
+
+Set `JWT_SECRET` in `server/.env` to a random secret of at least 32 characters. `CLIENT_ORIGIN` must match the local frontend origin (default `http://localhost:5173`). Vite proxies `/api` requests to the backend during local development, and Axios sends cookies with requests.
+
+Major authentication files:
+
+- `server/controllers/authController.js`: validates registration/login, hashes and checks passwords, issues sessions, returns safe profile data, and clears sessions.
+- `server/routes/authRoutes.js`: maps the auth URLs to controller actions.
+- `server/middleware/requireAuth.js`: verifies the HTTP-only JWT cookie and provides shared cookie settings.
+- `server/models/User.js`: validates user data and excludes the password hash from normal queries.
+- `server/server.js`: configures CORS, JSON/cookie parsing, auth routes, and required startup configuration.
+- `client/src/services/api.js`: Axios client configured for cookie credentials and API error messages.
+- `client/src/context/AuthContext.jsx`: restores the current profile and provides login, registration, and logout state/actions.
+- `client/src/components/AuthRoutes.jsx`: redirects unauthenticated users to login and authenticated users away from auth pages.
+- `client/src/pages/AuthPage.jsx`: shared login and registration forms.
+- `client/src/App.jsx` and `client/src/main.jsx`: route definitions and auth provider setup.
+
+For local development, run the backend and frontend in separate terminals. Visit `/register` to create an account; successful login/registration takes you to the dashboard, and logout returns you to `/login`.
