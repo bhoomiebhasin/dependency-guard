@@ -1,41 +1,98 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Activity, ArrowUpRight, Boxes, ChevronRight, FolderKanban, RefreshCw, ShieldAlert } from 'lucide-react'
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
-import { PageHeader, StatCard, SectionTitle, StatusBadge, Score } from '../components/UI'
-import { projects } from '../data/mockData'
-import api from '../services/api'
+import { Activity, AlertTriangle, ArrowUpRight, Boxes, CircleCheck, FolderKanban, RefreshCw, ShieldAlert } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { PageHeader, StatCard, StatusBadge } from '../components/UI'
+import api, { getApiError } from '../services/api'
+import './dashboard.css'
 
-const health = [{day:'Mon',score:86},{day:'Tue',score:90},{day:'Wed',score:87},{day:'Thu',score:93},{day:'Fri',score:91},{day:'Sat',score:96},{day:'Sun',score:94}]
-const distribution = [{name:'Up to date',value:82,color:'#34d399'},{name:'Outdated',value:14,color:'#fbbf24'},{name:'Vulnerable',value:4,color:'#fb7185'}]
+const statusColors = {
+  'up-to-date': '#34d399',
+  'update-available': '#fbbf24',
+  vulnerable: '#fb7185',
+  'potentially-affected': '#d8a940',
+  'invalid-version': '#a78bfa',
+  'unable-to-retrieve': '#f97373',
+  unknown: '#65717a',
+}
+
+const severityColors = { critical: '#fb7185', high: '#f97373', medium: '#fbbf24', low: '#34d399', unknown: '#76828a' }
 
 export default function Dashboard() {
-  const [projectCount,setProjectCount]=useState(null)
-  const [vulnerabilityCount,setVulnerabilityCount]=useState(null)
-  const [vulnerabilityScanStatus,setVulnerabilityScanStatus]=useState(null)
-  const [securityIssues,setSecurityIssues]=useState([])
+  const [analytics,setAnalytics]=useState(null)
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState('')
+  const [scanning,setScanning]=useState(false)
 
-  useEffect(()=>{
-    api.get('/projects?limit=1').then(({data})=>setProjectCount(data.pagination.total)).catch(()=>setProjectCount(null))
-    api.get('/vulnerabilities?limit=3').then(({data})=>{setVulnerabilityCount(data.summary.total);setVulnerabilityScanStatus(data.latestScan?.scanStatus||'not-run');setSecurityIssues(data.data)}).catch(()=>{setVulnerabilityCount(null);setSecurityIssues([])})
+  const loadAnalytics=useCallback(async()=>{
+    setError('')
+    try {
+      const {data}=await api.get('/analytics/dashboard')
+      setAnalytics(data.data)
+    } catch(requestError){setError(getApiError(requestError))}
+    finally{setLoading(false)}
   },[])
 
+  useEffect(()=>{
+    loadAnalytics()
+    const refreshOnFocus=()=>loadAnalytics()
+    window.addEventListener('focus',refreshOnFocus)
+    return ()=>window.removeEventListener('focus',refreshOnFocus)
+  },[loadAnalytics])
+
+  async function refreshScans(){
+    setScanning(true);setError('')
+    try {
+      const [versionResult,vulnerabilityResult]=await Promise.all([
+        api.post('/dependencies/analyze'),
+        api.post('/vulnerabilities/scan'),
+      ])
+      const scanStatus=vulnerabilityResult.data.data.scanStatus
+      if(scanStatus==='completed')await loadAnalytics()
+      else {
+        await loadAnalytics()
+        setError(`Vulnerability scan incomplete (${scanStatus}). Dashboard counts are saved, but the health score stays unavailable until required scans complete.`)
+      }
+      if(versionResult.data.data.analyzed===0&&vulnerabilityResult.data.data.totalDependencies===0){
+        setError('Add a project and upload its package.json or package-lock.json before running scans.')
+      }
+    } catch(requestError){setError(getApiError(requestError));await loadAnalytics()}
+    finally{setScanning(false)}
+  }
+
+  const data=analytics
+  const dependencyStatusData=data?Object.entries(data.dependencyStatusDistribution).map(([name,value])=>({name,value,color:statusColors[name]||statusColors.unknown})).filter(item=>item.value>0):[]
+  const severityData=data?Object.entries(data.severityDistribution).map(([name,value])=>({name:name==='unknown'?'Severity unavailable':name[0].toUpperCase()+name.slice(1),value,color:severityColors[name]})).filter(item=>item.value>0):[]
+
+  if(loading)return <div className="dashboard-loading"><div/><div/><div/><p>Loading workspace analytics…</p></div>
+
   return <>
-    <PageHeader eyebrow="OVERVIEW" title="Good morning, Jordan" description="Here's the latest security posture across your projects." action={<button className="button-primary"><RefreshCw size={15}/> Scan all projects</button>}/>
-    <div className="stats-grid">
-      <StatCard label="Total projects" value={projectCount===null?'—':projectCount} change="Your workspace" caption="MongoDB projects" icon={FolderKanban}/>
-      <StatCard label="Total dependencies" value="121" change="↑ 8.2%" caption="vs. last month" icon={Boxes} tone="blue"/>
-      <StatCard label="Outdated packages" value="17" change="Needs attention" caption="across 3 projects" icon={RefreshCw} tone="amber"/>
-      <StatCard label="Known vulnerabilities" value={vulnerabilityCount===null?'—':vulnerabilityCount} change={vulnerabilityScanStatus==='completed'?'OSV.dev findings':'Scan not complete'} caption={vulnerabilityScanStatus==='not-run'?'No scan run yet':'Stored scan results'} icon={ShieldAlert} tone="red"/>
-    </div>
-    <div className="dashboard-grid">
-      <section className="panel chart-panel"><SectionTitle title="Dependency health" detail="Health score over the last 7 days" action={<button className="select-button">Last 7 days <ChevronRight size={14}/></button>}/><div className="chart-score"><strong>94<span>/100</span></strong><span className="trend-chip">↑ 4.8% <small>vs last week</small></span></div><div className="area-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={health} margin={{top:12,right:8,left:-28,bottom:0}}><defs><linearGradient id="healthFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#34d399" stopOpacity={0.22}/><stop offset="95%" stopColor="#34d399" stopOpacity={0}/></linearGradient></defs><CartesianGrid stroke="#242a30" vertical={false}/><XAxis dataKey="day" tick={{fill:'#7b8490',fontSize:11}} axisLine={false} tickLine={false}/><YAxis domain={[70,100]} tick={{fill:'#7b8490',fontSize:11}} axisLine={false} tickLine={false}/><Tooltip contentStyle={{background:'#171c21',border:'1px solid #2b333b',borderRadius:8,color:'#edf2f5'}}/><Area type="monotone" dataKey="score" stroke="#34d399" strokeWidth={2.5} fill="url(#healthFill)"/></AreaChart></ResponsiveContainer></div></section>
-      <section className="panel distribution-panel"><SectionTitle title="Dependency status" detail="121 dependencies analyzed"/><div className="donut-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={distribution} dataKey="value" innerRadius={61} outerRadius={79} paddingAngle={4} stroke="none">{distribution.map(item=><Cell key={item.name} fill={item.color}/>)}</Pie><Tooltip contentStyle={{background:'#171c21',border:'1px solid #2b333b',borderRadius:8}}/></PieChart></ResponsiveContainer><div className="donut-center"><b>121</b><span>packages</span></div></div><div className="legend">{distribution.map(item=><div key={item.name}><span><i style={{background:item.color}}/>{item.name}</span><strong>{item.value}%</strong></div>)}</div></section>
-    </div>
-    <div className="dashboard-grid lower-grid">
-      <section className="panel table-panel"><SectionTitle title="Recent scans" detail="Latest analysis across your projects" action={<Link className="text-link" to="/scans">View history <ArrowUpRight size={14}/></Link>}/><div className="scan-list">{projects.slice(0,3).map((project,index)=><div className="scan-row" key={project.name}><div className={`project-symbol ${project.color}`}>{project.initials}</div><div className="scan-name"><b>{project.name}</b><span>{['2 min ago','1 hour ago','Yesterday'][index]}</span></div><div className="scan-health"><Score value={project.score}/></div><StatusBadge status={index===1?'1 issue':'Healthy'}/><ChevronRight size={16} className="row-chevron"/></div>)}</div></section>
-      <section className="panel issues-panel"><SectionTitle title="Security issues" detail="Latest OSV.dev findings" action={<Link className="text-link" to="/vulnerabilities">View all <ArrowUpRight size={14}/></Link>}/>{securityIssues.length?securityIssues.map(issue=><div className="issue-item" key={issue._id}><div className={`severity-mark ${issue.severity}`}/><div className="issue-copy"><b>{issue.packageName}<span> · {issue.osvId}</span></b><small>{issue.summary||'Description not provided by OSV.dev.'}</small></div><StatusBadge status={issue.severity}/></div>):<div className="dashboard-empty-issues"><Activity size={16}/><span>{vulnerabilityCount===null?'Vulnerability results unavailable':vulnerabilityScanStatus==='not-run'?'No vulnerability scan run yet':vulnerabilityScanStatus==='completed'&&vulnerabilityCount===0?'No known vulnerabilities in the completed scan':'Scan incomplete; results are not a clean bill of health'}</span></div>}</section>
-    </div>
-    <div className="dashboard-foot"><Activity size={14}/> Vulnerability findings are sourced from OSV.dev <span>·</span> See scan status in Security Center</div>
+    <PageHeader eyebrow="OVERVIEW" title="Dependency health" description="Live project, dependency, and OSV vulnerability analytics." action={<button className="button-primary" onClick={refreshScans} disabled={scanning}><RefreshCw size={15}/>{scanning?'Scanning…':'Refresh scans'}</button>}/>
+    {error&&<div className="project-error dashboard-error" role="alert">{error}<button className="button-secondary" onClick={loadAnalytics}>Retry</button></div>}
+    {!data?<section className="panel project-empty"><div className="empty-icon"><Activity size={22}/></div><h2>Analytics unavailable</h2><p>Could not load live workspace data.</p><button className="button-secondary" onClick={loadAnalytics}>Retry</button></section>:<>
+      <div className="stats-grid">
+        <StatCard label="Total projects" value={data.totalProjects} change="Your workspace" caption="MongoDB projects" icon={FolderKanban}/>
+        <StatCard label="Total dependencies" value={data.totalDependencies} change="Resolved + declared" caption="Across owned projects" icon={Boxes} tone="blue"/>
+        <StatCard label="Outdated dependencies" value={data.outdatedDependencies} change="Update available" caption="Unique dependency entries" icon={RefreshCw} tone="amber"/>
+        <StatCard label="Vulnerable dependencies" value={data.vulnerableDependencies} change={`${data.uniqueAdvisories} unique advisories`} caption="Confirmed and potential" icon={ShieldAlert} tone="red"/>
+      </div>
+
+      <div className="health-score-panel panel">
+        <div><div className="eyebrow">APPLICATION-DEFINED INDICATOR</div><h2>Overall health score</h2><p>This is a DependencyGuard indicator, not an industry-standard security score.</p></div>
+        <div className={`health-score-value ${data.healthScoreStatus}`}>{data.healthScore===null?'—':`${data.healthScore}`}<small>{data.healthScore===null?'Score unavailable':'/ 100'}</small></div>
+      </div>
+      <div className="health-formula panel"><b>Scoring formula</b><code>{data.healthFormula}</code><span>C/H/M/L = unique confirmed advisory counts by severity; P prefix = potential range-overlap advisories at half severity weight; O = outdated dependency entries. This is a DependencyGuard-defined indicator, not an industry-standard score.</span>{data.healthScoreReasons.length>0&&<strong>Incomplete: {data.healthScoreReasons.join(' ')}</strong>}{data.healthScoreCaveats?.map(caveat=><span className="health-caveat" key={caveat}>{caveat}</span>)}</div>
+
+      <div className="dashboard-grid analytics-charts">
+        <section className="panel analytics-chart-panel"><div className="section-title"><div><h2>Vulnerability severity</h2><span>Unique package/advisory findings</span></div><Link className="text-link" to="/vulnerabilities">View findings <ArrowUpRight size={14}/></Link></div>{severityData.length===0?<div className="analytics-chart-empty">{data.latestVulnerabilityScan?.scanStatus==='completed'?'No known vulnerability findings in the completed scan.':'No completed vulnerability results yet.'}</div>:<div className="analytics-bar-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={severityData} margin={{top:12,right:12,left:-18,bottom:0}}><CartesianGrid stroke="#252d32" vertical={false}/><XAxis dataKey="name" tick={{fill:'#97a2a9',fontSize:10}} axisLine={false} tickLine={false}/><YAxis allowDecimals={false} tick={{fill:'#76828a',fontSize:10}} axisLine={false} tickLine={false}/><Tooltip contentStyle={{background:'#171c21',border:'1px solid #2b333b',borderRadius:8,color:'#edf2f5'}}/><Bar dataKey="value" name="Unique findings" radius={[4,4,0,0]}>{severityData.map(item=><Cell key={item.name} fill={item.color}/>)}</Bar></BarChart></ResponsiveContainer></div>}</section>
+        <section className="panel analytics-chart-panel"><div className="section-title"><div><h2>Dependency status</h2><span>{data.totalDependencies} dependency entries</span></div><Link className="text-link" to="/dependencies">Browse <ArrowUpRight size={14}/></Link></div>{dependencyStatusData.length===0?<div className="analytics-chart-empty">Upload a package manifest to populate this chart.</div>:<div className="status-chart-wrap"><div className="status-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={dependencyStatusData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={75} paddingAngle={3} stroke="none">{dependencyStatusData.map(item=><Cell key={item.name} fill={item.color}/>)}</Pie><Tooltip contentStyle={{background:'#171c21',border:'1px solid #2b333b',borderRadius:8}}/></PieChart></ResponsiveContainer><div className="status-donut-center"><b>{data.totalDependencies}</b><span>entries</span></div></div><div className="status-legend">{dependencyStatusData.map(item=><div key={item.name}><span><i style={{background:item.color}}/>{item.name.replaceAll('-',' ')}</span><b>{item.value}</b></div>)}</div></div>}</section>
+      </div>
+
+      <div className="dashboard-grid lower-grid analytics-bottom-grid">
+        <section className="panel table-panel"><div className="section-title"><div><h2>Recent scans</h2><span>Recent OSV vulnerability scans</span></div><Link className="text-link" to="/vulnerabilities">Security center <ArrowUpRight size={14}/></Link></div>{data.recentScans.length===0?<div className="analytics-chart-empty">No project scans recorded yet.</div>:<div className="analytics-list">{data.recentScans.map(scan=><div className="analytics-row" key={scan._id}><div className="analytics-row-icon"><Activity size={15}/></div><div className="analytics-row-copy"><b>{scan.name}</b><span>{scan.lastScanDate?new Date(scan.lastScanDate).toLocaleString():'Scan time unavailable'}</span></div><StatusBadge status={scan.scanStatus==='completed'?'Completed':'Incomplete'}/><span className="analytics-row-count">{scan.dependencyCount} deps</span></div>)}</div>}</section>
+        <section className="panel table-panel"><div className="section-title"><div><h2>Projects requiring attention</h2><span>Based on current data and scan coverage</span></div><Link className="text-link" to="/projects">All projects <ArrowUpRight size={14}/></Link></div>{data.projectsRequiringAttention.length===0?<div className="analytics-chart-empty"><CircleCheck size={16}/> No project attention flags from current complete data.</div>:<div className="analytics-list">{data.projectsRequiringAttention.map(project=><Link className="attention-row" key={project._id} to={`/projects/${project._id}`}><span className="attention-icon"><AlertTriangle size={15}/></span><span className="analytics-row-copy"><b>{project.name}</b><span>{project.attentionReasons.join(' · ')}</span></span><ArrowUpRight size={14}/></Link>)}</div>}</section>
+      </div>
+      <div className="dashboard-foot"><Activity size={14}/> Vulnerability counts are unique by project, package, and OSV advisory <span>·</span> Updated from MongoDB</div>
+    </>}
   </>
 }

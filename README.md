@@ -72,3 +72,15 @@ Major authentication files:
 - `client/src/App.jsx` and `client/src/main.jsx`: route definitions and auth provider setup.
 
 For local development, run the backend and frontend in separate terminals. Visit `/register` to create an account; successful login/registration takes you to the dashboard, and logout returns you to `/login`.
+
+## Dashboard analytics and health indicator
+
+The dashboard reads owner-scoped project, dependency, OSV finding, and scan-status data from MongoDB through `GET /api/analytics/dashboard`. Vulnerability counts and severity distribution count unique `(project, package, OSV advisory)` findings; vulnerable-dependency counts deduplicate resolved dependency IDs associated with those findings.
+
+The **DependencyGuard health indicator** is application-defined, not an industry-standard security score. For a complete scan, the raw score is:
+
+```text
+100 - 25C - 15H - 8M - 3L - 2O - 0.5(25PC + 15PH + 8PM + 3PL)
+```
+
+`C/H/M/L` are unique confirmed advisories by severity; `PC/PH/PM/PL` are potential range-overlap advisories by severity; `O` is the count of outdated dependency entries. The result is clamped to `0–100`. Potential matches receive half severity weight because a declared range does not establish the installed version. The score is withheld when scans or version analysis are incomplete, or a finding has no usable severity.

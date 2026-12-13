@@ -9,6 +9,7 @@ import projectRoutes from './routes/projectRoutes.js'
 import dependencyRoutes from './routes/dependencyRoutes.js'
 import migrateDependencyIndexes from './utils/migrateDependencyIndexes.js'
 import migrateVulnerabilityIndexes from './utils/migrateVulnerabilityIndexes.js'
+import analyticsRoutes from './routes/analyticsRoutes.js'
 import vulnerabilityRoutes from './routes/vulnerabilityRoutes.js'
 
 const app = express()
@@ -23,6 +24,7 @@ app.use('/api/auth', authRoutes)
 app.use('/api/projects', projectRoutes)
 app.use('/api/dependencies', dependencyRoutes)
 app.use('/api/vulnerabilities', vulnerabilityRoutes)
+app.use('/api/analytics', analyticsRoutes)
 
 // Report configuration errors separately from database connection errors.
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
