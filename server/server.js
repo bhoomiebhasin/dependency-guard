@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser'
 import connectDB from './config/db.js'
 import databaseRoutes from './routes/databaseRoutes.js'
 import authRoutes from './routes/authRoutes.js'
+import projectRoutes from './routes/projectRoutes.js'
 
 const app = express()
 const port = process.env.PORT || 5000
@@ -15,6 +16,7 @@ app.use(cookieParser())
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', message: 'DependencyGuard API is running' }))
 app.use('/api/database', databaseRoutes)
 app.use('/api/auth', authRoutes)
+app.use('/api/projects', projectRoutes)
 
 // Report configuration errors separately from database connection errors.
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
