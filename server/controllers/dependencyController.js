@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import Project from '../models/Project.js'
 import Dependency from '../models/Dependency.js'
+import { analyzeDependency, mapWithConcurrency } from '../services/dependencyAnalysisService.js'
 
 const MAX_FILE_SIZE = 1024 * 1024
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -30,6 +31,67 @@ export async function listProjectDependencies(req, res) {
     return res.status(200).json({ success: true, data })
   } catch {
     return res.status(500).json({ success: false, message: 'Unable to load dependencies.' })
+  }
+}
+
+export async function listDependencies(req, res) {
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1)
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50))
+  try {
+    const projects = await Project.find({ owner: req.userId }).select('_id name').lean()
+    const projectNames = new Map(projects.map((project) => [project._id.toString(), project.name]))
+    const projectIds = projects.map((project) => project._id)
+    const filter = { projectId: { $in: projectIds } }
+    if (req.query.projectId) {
+      if (!mongoose.isObjectIdOrHexString(req.query.projectId)) return res.status(400).json({ success: false, message: 'Invalid project ID.' })
+      if (!projectNames.has(req.query.projectId)) return res.status(404).json({ success: false, message: 'Project not found.' })
+      filter.projectId = req.query.projectId
+    }
+    if (['up-to-date', 'update-available', 'invalid-version', 'unable-to-retrieve', 'unknown'].includes(req.query.status)) filter.status = req.query.status
+    if (['production', 'development'].includes(req.query.dependencyType)) filter.dependencyType = req.query.dependencyType
+    if (typeof req.query.search === 'string' && req.query.search.trim()) {
+      const escapedSearch = req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      filter.packageName = { $regex: escapedSearch, $options: 'i' }
+    }
+    const [dependencies, total] = await Promise.all([
+      Dependency.find(filter).sort({ packageName: 1 }).skip((page - 1) * limit).limit(limit).lean(),
+      Dependency.countDocuments(filter),
+    ])
+    const data = dependencies.map((dependency) => ({ ...dependency, projectName: projectNames.get(dependency.projectId.toString()) || 'Project' }))
+    return res.status(200).json({ success: true, data, pagination: { page, limit, total, pages: Math.ceil(total / limit) } })
+  } catch {
+    return res.status(500).json({ success: false, message: 'Unable to load dependencies.' })
+  }
+}
+
+export async function analyzeDependencies(req, res) {
+  try {
+    const projects = await Project.find({ owner: req.userId }).select('_id').lean()
+    const projectIds = projects.map((project) => project._id)
+    const dependencies = await Dependency.find({ projectId: { $in: projectIds } })
+    const analyses = await mapWithConcurrency(dependencies, 5, async (dependency) => {
+      try {
+        return await analyzeDependency(dependency)
+      } catch {
+        return { latestVersion: null, latestCompatibleVersion: null, analysisBasis: dependency.installedVersion ? 'installed-version' : 'declared-range', status: 'unable-to-retrieve', analyzedAt: new Date() }
+      }
+    })
+
+    if (dependencies.length) {
+      await Dependency.bulkWrite(dependencies.map((dependency, index) => ({
+        updateOne: {
+          filter: { _id: dependency._id, projectId: dependency.projectId },
+          update: { $set: analyses[index] },
+        },
+      })))
+    }
+    const summary = analyses.reduce((counts, result) => {
+      counts[result.status] = (counts[result.status] || 0) + 1
+      return counts
+    }, {})
+    return res.status(200).json({ success: true, data: { analyzed: dependencies.length, summary }, message: 'Dependency version analysis completed.' })
+  } catch {
+    return res.status(500).json({ success: false, message: 'Unable to analyze dependencies.' })
   }
 }
 
