@@ -1,7 +1,7 @@
 import Dependency from '../models/Dependency.js'
 
-// Remove the unique index used by the earlier project/package-only schema.
-// Package names may now occur once in each dependency type for a project.
+// Remove unique indexes from earlier dependency schemas before creating the
+// version-aware index, which permits multiple resolved versions per project.
 export default async function migrateDependencyIndexes() {
   let indexes
   try {
@@ -12,14 +12,16 @@ export default async function migrateDependencyIndexes() {
     throw error
   }
 
-  const obsoleteIndex = indexes.find((index) =>
-    index.name === 'projectId_1_packageName_1' &&
-    index.unique === true &&
-    Object.keys(index.key).join(',') === 'projectId,packageName',
-  )
-
-  if (obsoleteIndex) {
-    await Dependency.collection.dropIndex(obsoleteIndex.name)
-    console.log('Removed obsolete dependency uniqueness index.')
+  for (const index of indexes) {
+    if (index.unique && index.name !== 'projectId_1_packageName_1_installedVersion_1_dependencyType_1' &&
+      ['projectId,packageName', 'projectId,packageName,dependencyType'].includes(Object.keys(index.key).join(','))) {
+      await Dependency.collection.dropIndex(index.name)
+      console.log('Removed obsolete dependency uniqueness index.')
+    }
   }
+
+  await Dependency.collection.createIndex(
+    { projectId: 1, packageName: 1, installedVersion: 1, dependencyType: 1 },
+    { unique: true, name: `projectId_1_packageName_1_installedVersion_1_dependencyType_1` },
+  )
 }

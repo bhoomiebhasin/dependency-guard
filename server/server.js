@@ -8,6 +8,8 @@ import authRoutes from './routes/authRoutes.js'
 import projectRoutes from './routes/projectRoutes.js'
 import dependencyRoutes from './routes/dependencyRoutes.js'
 import migrateDependencyIndexes from './utils/migrateDependencyIndexes.js'
+import migrateVulnerabilityIndexes from './utils/migrateVulnerabilityIndexes.js'
+import vulnerabilityRoutes from './routes/vulnerabilityRoutes.js'
 
 const app = express()
 const port = process.env.PORT || 5000
@@ -20,6 +22,7 @@ app.use('/api/database', databaseRoutes)
 app.use('/api/auth', authRoutes)
 app.use('/api/projects', projectRoutes)
 app.use('/api/dependencies', dependencyRoutes)
+app.use('/api/vulnerabilities', vulnerabilityRoutes)
 
 // Report configuration errors separately from database connection errors.
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -31,6 +34,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 try {
   await connectDB()
   await migrateDependencyIndexes()
+  await migrateVulnerabilityIndexes()
   app.listen(port, () => console.log(`DependencyGuard API listening on port ${port}`))
 } catch (error) {
   console.error('Database connection failed. Server was not started.', error.message)

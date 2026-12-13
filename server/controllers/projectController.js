@@ -2,6 +2,8 @@ import mongoose from 'mongoose'
 import Project from '../models/Project.js'
 import Dependency from '../models/Dependency.js'
 import ScanHistory from '../models/ScanHistory.js'
+import Vulnerability from '../models/Vulnerability.js'
+import VulnerabilityScan from '../models/VulnerabilityScan.js'
 
 function isObjectBody(body) {
   return body !== null && typeof body === 'object' && !Array.isArray(body)
@@ -115,6 +117,8 @@ export async function deleteProject(req, res) {
     await Promise.all([
       Dependency.deleteMany({ projectId: project._id }),
       ScanHistory.deleteMany({ projectId: project._id }),
+      Vulnerability.deleteMany({ projectId: project._id }),
+      VulnerabilityScan.deleteMany({ projectId: project._id }),
     ])
     return res.status(200).json({ success: true, data: { id: project._id }, message: 'Project deleted.' })
   } catch {
